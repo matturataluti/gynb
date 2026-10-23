@@ -43,3 +43,25 @@ export const ErrorCode = Object.freeze({
   VALIDATION_FAILED: 'ERR_VALIDATION_FAILED',
   INTERNAL_ERROR: 'ERR_INTERNAL_ERROR',
 });
+
+/** @type {Readonly<Record<string, string>>} */
+export const WarningCode = Object.freeze({
+  OBFUSCATED_DOMAIN: 'WARN_OBFUSCATED_DOMAIN',
+  HEADING_NESTING: 'WARN_HEADING_NESTING',
+  IMAGE_ALT_PLACEHOLDER: 'WARN_IMAGE_ALT_PLACEHOLDER',
+  DATE_RECOVERED: 'WARN_DATE_RECOVERED',
+  DUPLICATE_LINE: 'WARN_DUPLICATE_LINE',
+  ENCODING_NORMALIZED: 'WARN_ENCODING_NORMALIZED',
+});
+
+/**
+ * 结构化校验问题（错误或警告）。
+ * @typedef {object} Issue
+ * @property {string} code
+ * @property {'error' | 'warning'} severity
+ * @property {string} field   字段路径，如 digest[0].sourceUrl
+ * @property {number} line    1-based 行号
+ * @property {number} column  1-based 列号
+ * @property {string} message
+ * @property {*} [value]      触发问题的原始片段（截断至 120 字符）
+ */
