@@ -99,3 +99,42 @@ export function issueToError(issue) {
 /**
  * 带字段位置与错误码的自定义错误。
  */
+export class ParseValidationError extends Error {
+  /**
+   * @param {object} options
+   * @param {string} options.code
+   * @param {string} [options.field]
+   * @param {number} [options.line]
+   * @param {number} [options.column]
+   * @param {string} [options.message]
+   * @param {*} [options.details]
+   * @param {Issue[]} [options.errors]
+   * @param {unknown} [options.cause]
+   */
+  constructor({ code, field = 'document', line = 1, column = 1, message = '', details, errors, cause } = {}) {
+    const location = `${line}:${column}`;
+    const headline = `[${code}] ${field} (${location}): ${message || code}`;
+    super(errors && errors.length > 0 ? `${headline} — 共 ${errors.length} 处校验失败` : headline, cause === undefined ? undefined : { cause });
+    this.name = 'ParseValidationError';
+    this.code = code;
+    this.field = field;
+    this.line = line;
+    this.column = column;
+    this.details = details;
+    this.errors = errors ? Object.freeze([...errors]) : Object.freeze([]);
+  }
+
+  /** 便于日志/API 序列化。 */
+  toJSON() {
+    return {
+      name: this.name,
+      code: this.code,
+      field: this.field,
+      line: this.line,
+      column: this.column,
+      message: this.message,
+      ...(this.details === undefined ? {} : { details: this.details }),
+      ...(this.errors.length > 0 ? { errors: this.errors } : {}),
+    };
+  }
+}
