@@ -138,3 +138,33 @@ export class ParseValidationError extends Error {
     };
   }
 }
+
+/** 聚合多个校验问题为单个自定义异常。 */
+export function aggregateErrors(issues, { code = ErrorCode.VALIDATION_FAILED } = {}) {
+  return new ParseValidationError({
+    code,
+    field: issues[0]?.field ?? 'document',
+    line: issues[0]?.line ?? 1,
+    column: issues[0]?.column ?? 1,
+    message: issues[0]?.message ?? '文档未通过校验',
+    errors: issues,
+  });
+}
+
+/**
+ * 将任意底层异常包装为 ParseValidationError，杜绝原始异常外泄。
+ * @param {unknown} error
+ * @param {object} context
+ * @returns {ParseValidationError}
+ */
+export function toParseValidationError(error, context = {}) {
+  if (error instanceof ParseValidationError) return error;
+  return new ParseValidationError({
+    code: ErrorCode.INTERNAL_ERROR,
+    field: context.field ?? 'document',
+    line: context.line ?? 1,
+    column: context.column ?? 1,
+    message: error instanceof Error ? error.message : String(error),
+    cause: error,
+  });
+}
