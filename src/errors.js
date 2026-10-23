@@ -65,3 +65,37 @@ export const WarningCode = Object.freeze({
  * @property {string} message
  * @property {*} [value]      触发问题的原始片段（截断至 120 字符）
  */
+
+/**
+ * 创建结构化问题描述符。
+ * @param {object} input
+ * @returns {Issue}
+ */
+export function createIssue({ code, field = 'document', line = 1, column = 1, message = '', severity = 'error', value }) {
+  const safeValue = typeof value === 'string' && value.length > 120 ? `${value.slice(0, 120)}…` : value;
+  return {
+    code,
+    severity,
+    field,
+    line: Number.isInteger(line) && line > 0 ? line : 1,
+    column: Number.isInteger(column) && column > 0 ? column : 1,
+    message: message || code,
+    ...(safeValue === undefined ? {} : { value: safeValue }),
+  };
+}
+
+/** 将问题转换为可抛出的自定义错误对象。 */
+export function issueToError(issue) {
+  return new ParseValidationError({
+    code: issue.code,
+    field: issue.field,
+    line: issue.line,
+    column: issue.column,
+    message: issue.message,
+    details: issue.value,
+  });
+}
+
+/**
+ * 带字段位置与错误码的自定义错误。
+ */
