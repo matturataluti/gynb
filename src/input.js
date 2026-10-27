@@ -227,3 +227,8 @@ export function normalizeInput(input, options = {}) {
  * @param {unknown} value
  * @returns {string | undefined}
  */
+export function describeValue(value) {
+  if (value === undefined || value === null) return undefined;
+  const str = String(value);
+  return str.length > 120 ? `${str.slice(0, 120)}…` : str;
+}
