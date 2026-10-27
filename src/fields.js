@@ -171,3 +171,69 @@ export function validateDomain(raw, loc) {
  * 校验日期与可选时间。格式：YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss。
  * @returns {import('./errors.js').Issue[]}
  */
+export function validateDateTime(raw, loc) {
+  const text = String(raw ?? '').trim();
+  if (!text) {
+    return [createIssue({
+      code: ErrorCode.FIELD_EMPTY,
+      field: loc.field,
+      line: loc.line,
+      column: loc.column,
+      message: '日期字段为空',
+    })];
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(text);
+  if (!match) {
+    return [createIssue({
+      code: ErrorCode.DATE_INVALID,
+      field: loc.field,
+      line: loc.line,
+      column: loc.column,
+      message: '日期格式非法，应为 YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss',
+      value: describeValue(raw),
+    })];
+  }
+  const [, y, mo, d, h, mi, s] = match;
+  const year = Number(y);
+  const month = Number(mo);
+  const day = Number(d);
+  const hour = h === undefined ? 0 : Number(h);
+  const minute = mi === undefined ? 0 : Number(mi);
+  const second = s === undefined ? 0 : Number(s);
+
+  const dt = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  const validCalendar = dt.getUTCFullYear() === year
+    && dt.getUTCMonth() === month - 1
+    && dt.getUTCDate() === day
+    && dt.getUTCHours() === hour
+    && dt.getUTCMinutes() === minute
+    && dt.getUTCSeconds() === second;
+  if (!validCalendar) {
+    return [createIssue({
+      code: h === undefined ? ErrorCode.DATE_INVALID : ErrorCode.TIME_INVALID,
+      field: loc.field,
+      line: loc.line,
+      column: loc.column,
+      message: '日期或时间不存在（日历越界）',
+      value: describeValue(raw),
+    })];
+  }
+  const iso = dt.toISOString();
+  if (iso < DATE_BOUNDS.min || iso.slice(0, 19) > DATE_BOUNDS.max.slice(0, 19)) {
+    return [createIssue({
+      code: ErrorCode.DATE_OUT_OF_RANGE,
+      field: loc.field,
+      line: loc.line,
+      column: loc.column,
+      message: `日期超出允许区间 ${DATE_BOUNDS.min} ~ ${DATE_BOUNDS.max}`,
+      value: describeValue(raw),
+    })];
+  }
+  return [];
+}
+
+/**
+ * 校验数值字段（百分比、胜率、价格、金额、成交量、证券代码）。
+ * @param {'percent' | 'winRate' | 'price' | 'amount' | 'volume' | 'codeLength'} kind
+ * @returns {import('./errors.js').Issue[]}
+ */
