@@ -120,3 +120,54 @@ export function validateUrl(raw, loc) {
  * 校验域名（自动识别全角/组合线混淆并给出警告）。
  * @returns {import('./errors.js').Issue[]}
  */
+export function validateDomain(raw, loc) {
+  const half = toHalfWidth(stripObfuscation(String(raw ?? '').trim().toLowerCase()));
+  if (!half) {
+    return [createIssue({
+      code: ErrorCode.DOMAIN_EMPTY,
+      field: loc.field,
+      line: loc.line,
+      column: loc.column,
+      message: '域名为空',
+    })];
+  }
+  const issues = [];
+  if (half !== String(raw ?? '').trim().toLowerCase()) {
+    issues.push(createIssue({
+      code: WarningCode.OBFUSCATED_DOMAIN,
+      severity: 'warning',
+      field: loc.field,
+      line: loc.line,
+      column: loc.column,
+      message: `域名经过全角或组合字符混淆，规范化后为 ${half}`,
+      value: describeValue(raw),
+    }));
+  }
+  const hostRe = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+  const ipv4Re = /^(?:\d{1,3}\.){3}\d{1,3}$/;
+  if (!hostRe.test(half) && !ipv4Re.test(half)) {
+    issues.push(createIssue({
+      code: ErrorCode.DOMAIN_INVALID,
+      field: loc.field,
+      line: loc.line,
+      column: loc.column,
+      message: '域名格式非法（须为合法主机名或 IPv4 地址）',
+      value: describeValue(raw),
+    }));
+  } else if (ipv4Re.test(half) && half.split('.').some((part) => Number(part) > 255)) {
+    issues.push(createIssue({
+      code: ErrorCode.DOMAIN_INVALID,
+      field: loc.field,
+      line: loc.line,
+      column: loc.column,
+      message: 'IPv4 地址段超出 0-255 范围',
+      value: describeValue(raw),
+    }));
+  }
+  return issues;
+}
+
+/**
+ * 校验日期与可选时间。格式：YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss。
+ * @returns {import('./errors.js').Issue[]}
+ */
