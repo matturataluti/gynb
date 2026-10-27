@@ -237,3 +237,63 @@ export function validateDateTime(raw, loc) {
  * @param {'percent' | 'winRate' | 'price' | 'amount' | 'volume' | 'codeLength'} kind
  * @returns {import('./errors.js').Issue[]}
  */
+export function validateNumeric(raw, kind, loc) {
+  const text = String(raw ?? '').trim();
+  if (!text) {
+    return [createIssue({
+      code: ErrorCode.FIELD_EMPTY,
+      field: loc.field,
+      line: loc.line,
+      column: loc.column,
+      message: `${kind} 数值为空`,
+    })];
+  }
+  const bounds = NUMERIC_BOUNDS[kind];
+  if (!bounds) {
+    throw new RangeError(`未知的校验类型: ${kind}`);
+  }
+  if (kind === 'codeLength') {
+    if (!/^[A-Za-z0-9]{1,32}$/.test(text)) {
+      return [createIssue({
+        code: ErrorCode.CODE_INVALID,
+        field: loc.field,
+        line: loc.line,
+        column: loc.column,
+        message: '证券代码须为 1-32 位字母或数字',
+        value: describeValue(raw),
+      })];
+    }
+    return [];
+  }
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text)) {
+    return [createIssue({
+      code: kind === 'percent' || kind === 'winRate'
+        ? ErrorCode.PERCENT_OUT_OF_RANGE
+        : kind === 'price' ? ErrorCode.PRICE_OUT_OF_RANGE
+          : kind === 'volume' ? ErrorCode.VOLUME_OUT_OF_RANGE
+            : ErrorCode.AMOUNT_OUT_OF_RANGE,
+      field: loc.field,
+      line: loc.line,
+      column: loc.column,
+      message: `${kind} 不是合法数值`,
+      value: describeValue(raw),
+    })];
+  }
+  const num = Number(text);
+  if (!Number.isFinite(num) || num < bounds.min || num > bounds.max) {
+    const code = kind === 'percent' || kind === 'winRate'
+      ? ErrorCode.PERCENT_OUT_OF_RANGE
+      : kind === 'price' ? ErrorCode.PRICE_OUT_OF_RANGE
+        : kind === 'volume' ? ErrorCode.VOLUME_OUT_OF_RANGE
+          : ErrorCode.AMOUNT_OUT_OF_RANGE;
+    return [createIssue({
+      code,
+      field: loc.field,
+      line: loc.line,
+      column: loc.column,
+      message: `${kind} 数值 ${text} 超出允许范围 [${bounds.min}, ${bounds.max}]`,
+      value: describeValue(raw),
+    })];
+  }
+  return [];
+}
