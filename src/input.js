@@ -221,3 +221,9 @@ export function normalizeInput(input, options = {}) {
     byteLength: typeof raw === 'string' ? Buffer.byteLength(text, 'utf8') : raw.byteLength,
   };
 }
+
+/**
+ * 截断提示片段用于错误信息。
+ * @param {unknown} value
+ * @returns {string | undefined}
+ */
