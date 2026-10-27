@@ -44,3 +44,79 @@ export function stripObfuscation(value) {
  * @param {{ field: string, line: number, column: number, allowRelative?: boolean }} loc
  * @returns {import('./errors.js').Issue[]}
  */
+export function validateUrl(raw, loc) {
+  const issues = [];
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  if (!value) {
+    return [createIssue({
+      code: ErrorCode.LINK_EMPTY_URL,
+      field: loc.field,
+      line: loc.line,
+      column: loc.column,
+      message: '链接地址为空（截断或缺失）',
+    })];
+  }
+  if (value.length > MAX_URL_LENGTH) {
+    return [createIssue({
+      code: ErrorCode.LINK_TOO_LONG,
+      field: loc.field,
+      line: loc.line,
+      column: loc.column,
+      message: `链接长度 ${value.length} 超过上限 ${MAX_URL_LENGTH}`,
+      value: describeValue(value),
+    })];
+  }
+  if (/\s/.test(value)) {
+    return [createIssue({
+      code: ErrorCode.LINK_INVALID_URL,
+      field: loc.field,
+      line: loc.line,
+      column: loc.column,
+      message: '链接中包含空白字符',
+      value: describeValue(value),
+    })];
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return [createIssue({
+      code: ErrorCode.LINK_INVALID_URL,
+      field: loc.field,
+      line: loc.line,
+      column: loc.column,
+      message: '链接不是合法 URI',
+      value: describeValue(value),
+    })];
+  }
+
+  if (!ALLOWED_SCHEMES.includes(parsed.protocol)) {
+    return [createIssue({
+      code: ErrorCode.LINK_INVALID_SCHEME,
+      field: loc.field,
+      line: loc.line,
+      column: loc.column,
+      message: `不支持的协议 ${parsed.protocol}，仅允许 ${ALLOWED_SCHEMES.join(' / ')}`,
+      value: describeValue(value),
+    })];
+  }
+  if (parsed.username || parsed.password) {
+    return [createIssue({
+      code: ErrorCode.LINK_CREDENTIALS,
+      field: loc.field,
+      line: loc.line,
+      column: loc.column,
+      message: '链接不允许包含用户名或密码',
+      value: describeValue(value),
+    })];
+  }
+  const hostIssue = validateDomain(parsed.hostname, { ...loc, field: `${loc.field}.host` });
+  if (hostIssue.length > 0) return hostIssue;
+  return issues;
+}
+
+/**
+ * 校验域名（自动识别全角/组合线混淆并给出警告）。
+ * @returns {import('./errors.js').Issue[]}
+ */
