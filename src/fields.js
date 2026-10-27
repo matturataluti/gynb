@@ -1,0 +1,46 @@
+/**
+ * 结构化字段校验：URL、域名、日期/时间、行情数值与百分比。
+ * 校验函数返回 Issue[]，由调用方决定收集或快速失败。
+ */
+
+import { ErrorCode, WarningCode, createIssue } from './errors.js';
+import { describeValue } from './input.js';
+
+export const ALLOWED_SCHEMES = Object.freeze(['http:', 'https:']);
+/** 行情/日期允许的时间区间（闭区间）。 */
+export const DATE_BOUNDS = Object.freeze({
+  min: '2000-01-01T00:00:00Z',
+  max: '2100-12-31T23:59:59Z',
+});
+export const NUMERIC_BOUNDS = Object.freeze({
+  percent: { min: 0, max: 100 },
+  price: { min: 0, max: 1e9 },
+  amount: { min: 0, max: 1e12 },
+  volume: { min: 0, max: 1e15 },
+  winRate: { min: 0, max: 100 },
+  codeLength: { min: 1, max: 32 },
+});
+
+export const MAX_URL_LENGTH = 2048;
+
+/** 全角字母数字与句号转为半角，用于识别伪装域名。 */
+export function toHalfWidth(value) {
+  return String(value).replace(/[\uFF01-\uFF5E]/g, (ch) => {
+    const code = ch.charCodeAt(0) - 0xFEE0;
+    return code >= 0x20 && code <= 0x7E ? String.fromCharCode(code) : ch;
+  });
+}
+
+/** 去除 Unicode 组合下划线（如 J̅X̅.̅C̅C̅）与零宽字符。 */
+export function stripObfuscation(value) {
+  return String(value)
+    .replace(/[\u0300-\u036F\uFE0F\u200B-\u200D\u2060]/g, '')
+    .replace(/[ _]+/g, '');
+}
+
+/**
+ * 校验 URL 字段。
+ * @param {string | null | undefined} raw
+ * @param {{ field: string, line: number, column: number, allowRelative?: boolean }} loc
+ * @returns {import('./errors.js').Issue[]}
+ */
