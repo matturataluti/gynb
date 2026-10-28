@@ -1,0 +1,88 @@
+/**
+ * Markdown 结构与字段校验。
+ * 逐行扫描，产出带行/列/字段路径与错误码的结构化 Issue；不依赖第三方解析器。
+ */
+
+import { ErrorCode, WarningCode, createIssue } from './errors.js';
+import { locate } from './input.js';
+import { validateDateTime, validateDomain, validateNumeric, validateUrl, describeValue } from './fields.js';
+
+const VOID_HTML_TAGS = new Set(['br', 'hr', 'img', 'input', 'meta', 'link', 'source', 'area', 'base', 'col', 'embed', 'param', 'track', 'wbr']);
+const HTML_TAG_RE = /<\/?([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>/g;
+const HEADING_RE = /^(#{1,6})\s*(.*)$/;
+const HTML_HEADING_RE = /<h([1-9])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi;
+const FENCE_RE = /^\s*(`{3,}|~{3,})(.*)$/;
+const FIELD_RE = /^(?:\|\s*)?(原标题|简介|原文链接|更新时间|来源|标题|代码|价格|涨跌幅|成交量|成交额)\s*[:：]\s*(.*)$/;
+const DOMAIN_FIELD_RE = /(?:✅网|官网|网址|域名|信誉平台)\s*[:：]\s*([^\s✅]+)/g;
+const PERCENT_RE = /(\d+(?:\.\d+)?)\s*%/g;
+const QUOTE_FIELD_RE = /(?:价格|现价|收盘价|开盘价|涨跌幅|成交量|成交额|代码|胜率)\s*[:：]\s*([+-]?\d+(?:\.\d+)?)/g;
+
+/** 默认结构校验选项。 */
+export const DEFAULT_VALIDATION_OPTIONS = Object.freeze({
+  allowDuplicates: false,
+  minDuplicateLength: 24,
+  maxDuplicateBlocks: 0,
+  requireDigestSourceUrl: true,
+  strictEncoding: true,
+  limits: undefined,
+});
+
+/**
+ * 检测并校验 HTML 标签闭合（跨行栈）。
+ * @param {string[]} lines
+ * @param {import('./errors.js').Issue[]} issues
+ * @param {boolean} inFence
+ */
+function checkHtmlTags(lines, issues, inFence) {
+  const stack = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (inFence[i]) continue;
+    const line = lines[i];
+    HTML_TAG_RE.lastIndex = 0;
+    let match;
+    while ((match = HTML_TAG_RE.exec(line)) !== null) {
+      const tagText = match[0];
+      const name = match[1].toLowerCase();
+      const column = match.index + 1;
+      if (VOID_HTML_TAGS.has(name) || tagText.endsWith('/>')) continue;
+      if (tagText.startsWith('</')) {
+        if (stack.length === 0) {
+          issues.push(createIssue({
+            code: ErrorCode.UNCLOSED_HTML_BLOCK,
+            field: 'document.html',
+            line: i + 1,
+            column,
+            message: `多余的闭合标签 </${name}>`,
+            value: tagText,
+          }));
+        } else {
+          const top = stack.pop();
+          if (top.name !== name) {
+            issues.push(createIssue({
+              code: ErrorCode.UNCLOSED_HTML_BLOCK,
+              field: 'document.html',
+              line: i + 1,
+              column,
+              message: `HTML 标签嵌套不匹配：期望 </${top.name}>，实际 </${name}>`,
+              value: tagText,
+            }));
+          }
+        }
+      } else if (name === 'h1' || /^h[1-6]$/.test(name)) {
+        stack.push({ name, line: i + 1, column });
+      } else {
+        // 非标题 HTML 标签同样入栈，确保 <strong> 等成对闭合。
+        stack.push({ name, line: i + 1, column });
+      }
+    }
+  }
+  for (const open of stack) {
+    issues.push(createIssue({
+      code: ErrorCode.UNCLOSED_HTML_BLOCK,
+      field: 'document.html',
+      line: open.line,
+      column: open.column,
+      message: `HTML 标签 <${open.name}> 未闭合（文档可能被截断）`,
+    }));
+  }
+}
