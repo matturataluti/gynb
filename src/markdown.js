@@ -86,3 +86,102 @@ function checkHtmlTags(lines, issues, inFence) {
     }));
   }
 }
+
+/**
+ * 校验行内 Markdown 链接与图片。
+ * @param {string} line
+ * @param {number} lineNo
+ * @param {string[]} collectedUrls
+ * @param {import('./errors.js').Issue[]} issues
+ */
+function checkInlineLinks(line, lineNo, collectedUrls, issues) {
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] === '\\') {
+      i += 2;
+      continue;
+    }
+    if (line[i] === '`') {
+      const end = line.indexOf('`', i + 1);
+      i = end === -1 ? line.length : end + 1;
+      continue;
+    }
+    if (line[i] !== '[') {
+      i++;
+      continue;
+    }
+    const isImage = i > 0 && line[i - 1] === '!';
+    const openBracket = i;
+    let depth = 1;
+    let j = i + 1;
+    while (j < line.length && depth > 0) {
+      if (line[j] === '\\') { j += 2; continue; }
+      if (line[j] === '[') depth++;
+      else if (line[j] === ']') depth--;
+      if (depth > 0) j++;
+    }
+    if (depth > 0) {
+      issues.push(createIssue({
+        code: ErrorCode.LINK_UNCLOSED,
+        field: isImage ? 'document.images' : 'document.links',
+        line: lineNo,
+        column: openBracket + 1,
+        message: '未闭合的方括号，链接或图片可能被截断',
+        value: describeValue(line.slice(openBracket)),
+      }));
+      return;
+    }
+    const label = line.slice(openBracket + 1, j);
+    const afterBracket = j + 1;
+    if (line[afterBracket] !== '(') {
+      i = afterBracket;
+      continue;
+    }
+    let parenDepth = 1;
+    let k = afterBracket + 1;
+    while (k < line.length && parenDepth > 0) {
+      if (line[k] === '\\') { k += 2; continue; }
+      if (line[k] === '(') parenDepth++;
+      else if (line[k] === ')') parenDepth--;
+      if (parenDepth > 0) k++;
+    }
+    if (parenDepth > 0) {
+      issues.push(createIssue({
+        code: ErrorCode.LINK_UNCLOSED,
+        field: isImage ? 'document.images' : 'document.links',
+        line: lineNo,
+        column: afterBracket + 1,
+        message: '未闭合的圆括号，链接目标缺失或被截断',
+        value: describeValue(line.slice(openBracket)),
+      }));
+      return;
+    }
+    const target = line.slice(afterBracket + 1, k).trim();
+    const field = isImage ? `document.images[${collectedUrls.length}]` : `document.links[${collectedUrls.length}]`;
+    const column = afterBracket + 2;
+    collectedUrls.push(target);
+
+    if (isImage && (!label.trim() || label.trim() === '{}')) {
+      issues.push(createIssue({
+        code: WarningCode.IMAGE_ALT_PLACEHOLDER,
+        severity: 'warning',
+        field: `${field}.alt`,
+        line: lineNo,
+        column: openBracket + 2,
+        message: '图片替代文本为空或占位符 {}',
+        value: label,
+      }));
+    }
+    if (!isImage && !label.trim()) {
+      issues.push(createIssue({
+        code: ErrorCode.FIELD_EMPTY,
+        field: `${field}.label`,
+        line: lineNo,
+        column: openBracket + 2,
+        message: '链接文本为空',
+      }));
+    }
+    issues.push(...validateUrl(target, { field: `${field}.url`, line: lineNo, column }));
+    i = k + 1;
+  }
+}
