@@ -185,3 +185,80 @@ function checkInlineLinks(line, lineNo, collectedUrls, issues) {
     i = k + 1;
   }
 }
+
+/**
+ * 校验单个结构化字段行。
+ * @returns {{ field: string, value: string, line: number, column: number } | null}
+ */
+function checkFieldLine(line, lineNo, issues, options) {
+  const match = FIELD_RE.exec(line);
+  if (!match) return null;
+  const key = match[1];
+  const value = match[2].trim();
+  const column = match.index + 1;
+  const fieldPath = `document.fields.${key}`;
+
+  if (!value) {
+    const emptyCode = key === '原文链接' && options.requireDigestSourceUrl
+      ? ErrorCode.LINK_EMPTY_URL
+      : ErrorCode.FIELD_EMPTY;
+    issues.push(createIssue({
+      code: emptyCode,
+      field: fieldPath,
+      line: lineNo,
+      column,
+      message: `字段「${key}」为空（截断或缺失）`,
+    }));
+    return { field: key, value, line: lineNo, column };
+  }
+
+  if (key === '更新时间' || key === '日期') {
+    issues.push(...validateDateTime(value, { field: fieldPath, line: lineNo, column }));
+  } else if (key === '原文链接') {
+    issues.push(...validateUrl(value, { field: `${fieldPath}.url`, line: lineNo, column }));
+  } else if (key === '代码') {
+    issues.push(...validateNumeric(value, 'codeLength', { field: fieldPath, line: lineNo, column }));
+  } else if (key === '价格' || key === '现价' || key === '收盘价' || key === '开盘价') {
+    issues.push(...validateNumeric(value, 'price', { field: fieldPath, line: lineNo, column }));
+  } else if (key === '涨跌幅') {
+    issues.push(...validateNumeric(value.replace('%', ''), 'percent', { field: fieldPath, line: lineNo, column }));
+  } else if (key === '成交量') {
+    issues.push(...validateNumeric(value, 'volume', { field: fieldPath, line: lineNo, column }));
+  } else if (key === '成交额') {
+    issues.push(...validateNumeric(value, 'amount', { field: fieldPath, line: lineNo, column }));
+  }
+  return { field: key, value, line: lineNo, column };
+}
+
+/**
+ * 校验行内百分比、行情字段与伪装域名。
+ */
+function checkInlineFields(line, lineNo, issues) {
+  DOMAIN_FIELD_RE.lastIndex = 0;
+  let match;
+  while ((match = DOMAIN_FIELD_RE.exec(line)) !== null) {
+    issues.push(...validateDomain(match[1], {
+      field: `document.domains[${lineNo}]`,
+      line: lineNo,
+      column: match.index + 1,
+    }));
+  }
+  PERCENT_RE.lastIndex = 0;
+  while ((match = PERCENT_RE.exec(line)) !== null) {
+    issues.push(...validateNumeric(match[1], 'percent', {
+      field: `document.percent[${lineNo}]`,
+      line: lineNo,
+      column: match.index + 1,
+    }));
+  }
+  QUOTE_FIELD_RE.lastIndex = 0;
+  while ((match = QUOTE_FIELD_RE.exec(line)) !== null) {
+    const kind = /代码/.test(match[0]) ? 'codeLength' : /成交量/.test(match[0]) ? 'volume'
+      : /胜率/.test(match[0]) ? 'winRate' : 'price';
+    issues.push(...validateNumeric(match[1], kind, {
+      field: `document.quotes[${lineNo}]`,
+      line: lineNo,
+      column: match.index + 1,
+    }));
+  }
+}
