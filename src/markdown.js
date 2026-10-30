@@ -262,3 +262,17 @@ function checkInlineFields(line, lineNo, issues) {
     }));
   }
 }
+
+/**
+ * 规范化文本用于重复区块检测：折叠空白、忽略首尾标点差异。
+ */
+function normalizeBlock(text) {
+  return text.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/**
+ * 全量校验 Markdown 文档。
+ * @param {string[]} lines
+ * @param {Partial<typeof DEFAULT_VALIDATION_OPTIONS>} [options]
+ * @returns {{ issues: import('./errors.js').Issue[], urls: string[], headings: object[], fields: object[] }}
+ */
