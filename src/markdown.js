@@ -276,3 +276,155 @@ function normalizeBlock(text) {
  * @param {Partial<typeof DEFAULT_VALIDATION_OPTIONS>} [options]
  * @returns {{ issues: import('./errors.js').Issue[], urls: string[], headings: object[], fields: object[] }}
  */
+export function validateMarkdown(lines, options = {}) {
+  const opts = { ...DEFAULT_VALIDATION_OPTIONS, ...options };
+  /** @type {import('./errors.js').Issue[]} */
+  const issues = [];
+  const urls = [];
+  const headings = [];
+  const fields = [];
+  const inFence = new Array(lines.length).fill(false);
+  const seenBlocks = new Map();
+  let duplicateCount = 0;
+  let fenceChar = '';
+  let fenceLen = 0;
+  let fenceStart = -1;
+  let lastHeadingLevel = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const lineNo = i + 1;
+    const line = lines[i];
+    const fenceMatch = FENCE_RE.exec(line);
+    if (fenceMatch) {
+      const marker = fenceMatch[1];
+      if (fenceStart === -1) {
+        fenceChar = marker[0];
+        fenceLen = marker.length;
+        fenceStart = lineNo;
+        inFence[i] = true;
+      } else if (marker[0] === fenceChar && marker.length >= fenceLen) {
+        fenceStart = -1;
+        inFence[i] = true;
+      } else {
+        inFence[i] = true;
+      }
+      continue;
+    }
+    if (fenceStart !== -1) {
+      inFence[i] = true;
+      continue;
+    }
+
+    // 标题校验：Markdown ATX 与 HTML <hN>
+    const headingMatch = HEADING_RE.exec(line);
+    if (headingMatch && headingMatch[2].trim()) {
+      const level = headingMatch[1].length;
+      headings.push({ level, text: headingMatch[2].trim(), line: lineNo, column: 1 });
+      if (level > lastHeadingLevel + 1 && lastHeadingLevel > 0) {
+        issues.push(createIssue({
+          code: WarningCode.HEADING_NESTING,
+          severity: 'warning',
+          field: `document.headings[${headings.length - 1}]`,
+          line: lineNo,
+          column: 1,
+          message: `标题层级从 h${lastHeadingLevel} 跳至 h${level}`,
+        }));
+      }
+      lastHeadingLevel = level;
+    } else if (headingMatch) {
+      issues.push(createIssue({
+        code: ErrorCode.HEADING_EMPTY,
+        field: `document.headings[${headings.length}]`,
+        line: lineNo,
+        column: 1,
+        message: '标题内容为空',
+      }));
+    }
+
+    HTML_HEADING_RE.lastIndex = 0;
+    let htmlHeading;
+    while ((htmlHeading = HTML_HEADING_RE.exec(line)) !== null) {
+      const level = Number(htmlHeading[1]);
+      const content = htmlHeading[2].trim();
+      if (!content) {
+        issues.push(createIssue({
+          code: ErrorCode.HEADING_EMPTY,
+          field: 'document.html.heading',
+          line: lineNo,
+          column: htmlHeading.index + 1,
+          message: 'HTML 标题内容为空',
+        }));
+        continue;
+      }
+      if (level > 6) {
+        issues.push(createIssue({
+          code: ErrorCode.HEADING_INVALID_LEVEL,
+          field: 'document.html.heading',
+          line: lineNo,
+          column: htmlHeading.index + 1,
+          message: `HTML 标题层级 h${level} 超出 h1-h6 范围`,
+        }));
+      }
+      headings.push({ level, text: content, line: lineNo, column: htmlHeading.index + 1 });
+    }
+
+    checkInlineLinks(line, lineNo, urls, issues);
+    const field = checkFieldLine(line, lineNo, issues, opts);
+    if (field) fields.push(field);
+    checkInlineFields(line, lineNo, issues);
+
+    // 重复区块检测：仅对足够长的非空行进行规范化比对，忽略短行和纯符号。
+    const key = normalizeBlock(line);
+    if (key.length >= opts.minDuplicateLength) {
+      const first = seenBlocks.get(key);
+      if (first !== undefined) {
+        duplicateCount++;
+        issues.push(createIssue({
+          code: opts.allowDuplicates ? WarningCode.DUPLICATE_LINE : ErrorCode.DUPLICATE_BLOCK,
+          severity: opts.allowDuplicates ? 'warning' : 'error',
+          field: `document.blocks[${i}]`,
+          line: lineNo,
+          column: 1,
+          message: `重复区块，与第 ${first} 行内容相同`,
+          value: describeValue(line),
+        }));
+      } else {
+        seenBlocks.set(key, lineNo);
+      }
+    }
+  }
+
+  if (fenceStart !== -1) {
+    issues.push(createIssue({
+      code: ErrorCode.UNCLOSED_FENCE,
+      field: 'document.fence',
+      line: fenceStart,
+      column: 1,
+      message: '代码围栏未闭合（文档可能被截断）',
+    }));
+  }
+  checkHtmlTags(lines, issues, inFence);
+
+  if (opts.maxDuplicateBlocks > 0 && duplicateCount > opts.maxDuplicateBlocks) {
+    issues.push(createIssue({
+      code: ErrorCode.DUPLICATE_BLOCK,
+      field: 'document',
+      line: lines.length,
+      column: 1,
+      message: `重复区块总数 ${duplicateCount} 超过上限 ${opts.maxDuplicateBlocks}`,
+    }));
+  }
+
+  return { issues, urls, headings, fields };
+}
+
+/**
+ * 按行号定位周围文本，便于构造上下文相关的错误位置。
+ * @param {string[]} lines
+ * @param {number} line 1-based
+ */
+export function lineContext(lines, line) {
+  return lines[Math.max(0, Math.min(line - 1, lines.length - 1))] ?? '';
+}
+
+export { locate };
